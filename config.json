@@ -1,0 +1,5 @@
+{
+  "candidates": ["1號 候選人A", "2號 候選人B", "3號 候選人C"],
+  "sample_dir": "data/ballots_testpic",
+  "output_dir": "output"
+}
