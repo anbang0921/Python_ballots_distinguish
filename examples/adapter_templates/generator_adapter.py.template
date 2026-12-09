@@ -1,0 +1,106 @@
+"""複製為專案根目錄 generator_adapter.py，再接入組員的生成模組。
+
+待填位置只有 _connect_generator() 與必要的 _map_generated() 欄位映射。
+本檔不產生選票；未完成 _connect_generator() 時會停止啟動。
+"""
+
+from collections.abc import Mapping
+from copy import deepcopy
+from os import PathLike
+from pathlib import Path
+
+from PIL import Image
+
+from ballot_ui import Expected, GeneratedBallot
+
+
+def _connect_generator(config):
+    """待填：完成組員模組的 import／初始化，回傳無參數生成函式。
+
+    若組員提供 create_ballot(config)，可將本函式的內容替換為：
+
+        from teammate_generator import create_ballot
+        return lambda: create_ballot(config)
+
+    teammate_generator 與 create_ballot 是示意名稱，須換成實際名稱。
+    有資源初始化需求時，請在這裡完成後再回傳函式。
+    """
+    raise NotImplementedError("請先在 _connect_generator() 接入組員的生成函式。")
+
+
+def _copy_image(value):
+    """接受 PIL 圖片或本機圖檔路徑；讀完路徑後保留獨立圖片副本。"""
+    if isinstance(value, Image.Image):
+        value.load()
+        return value.copy()
+    if isinstance(value, (str, PathLike)):
+        with Image.open(value) as image:
+            image.load()
+            return image.copy()
+    raise TypeError("生成結果的圖片須為 PIL.Image.Image 或本機圖檔路徑。")
+
+
+def _map_generated(raw):
+    """待核對：依組員實際回傳名稱調整這裡。
+
+    預設接受圖片／路徑，或含 image、expected、filename 的字典。
+    expected 可省略；提供時須為 Expected 或同欄位字典。
+    candidate 必須已轉成 0、1、2；不要在此猜測號碼的起點。
+    """
+    if isinstance(raw, GeneratedBallot):
+        return GeneratedBallot(
+            image=_copy_image(raw.image),
+            expected=raw.expected,
+            filename=raw.filename,
+        )
+
+    fields = raw if isinstance(raw, Mapping) else {"image": raw}
+    raw_image = fields["image"]
+    label = fields.get("expected")
+    if label is None or isinstance(label, Expected):
+        expected = label
+    elif isinstance(label, Mapping):
+        expected = Expected(
+            classification=label["classification"],
+            candidate=label.get("candidate"),
+            rule_reference=label.get("rule_reference", ""),
+        )
+    else:
+        raise TypeError("expected 須為 Expected、字典或 None。")
+
+    default_name = (
+        Path(raw_image).name
+        if isinstance(raw_image, (str, PathLike))
+        else "generated-ballot.png"
+    )
+    return GeneratedBallot(
+        image=_copy_image(raw_image),
+        expected=expected,
+        filename=fields.get("filename", default_name),
+    )
+
+
+class GeneratorAdapter:
+    name = "組員選票生成模組"
+
+    def __init__(self, generate_one):
+        if not callable(generate_one):
+            raise TypeError("_connect_generator() 必須回傳可呼叫的生成函式。")
+        self._generate_one = generate_one
+
+    @property
+    def ready(self):
+        return callable(self._generate_one)
+
+    @property
+    def message(self):
+        return "生成函式已載入。" if self.ready else "生成函式尚未就緒。"
+
+    def generate(self):
+        return _map_generated(self._generate_one())
+
+
+def create_generator(config):
+    # 給組員獨立設定副本，避免修改介面或另一模組使用的 config。
+    generate_one = _connect_generator(deepcopy(config))
+    return GeneratorAdapter(generate_one)

@@ -1,0 +1,72 @@
+"""複製為專案根目錄 analyzer_adapter.py，再接入組員的辨識模組。
+
+待填位置只有 _connect_analyzer() 與必要的 _map_analysis() 欄位映射。
+本檔不辨識選票；未完成 _connect_analyzer() 時會停止啟動。
+"""
+
+from collections.abc import Mapping
+from copy import deepcopy
+
+from ballot_ui import Analysis
+
+
+def _connect_analyzer(config):
+    """待填：完成組員模組的 import／初始化，回傳單張圖的辨識函式。
+
+    若組員提供 analyze_ballot(image, config)，可替換為：
+
+        from teammate_analyzer import analyze_ballot
+        return lambda image: analyze_ballot(image, config)
+
+    名稱須換成組員的實際名稱。若有模型或參考圖，請先完成載入。
+    image 是 PIL RGB；OpenCV BGR 的轉換應放在回傳函式內，見串接文件。
+    """
+    raise NotImplementedError("請先在 _connect_analyzer() 接入組員的辨識函式。")
+
+
+def _map_analysis(raw, engine_name):
+    """待核對：依組員實際輸出欄位、票號與信心度單位調整這裡。
+
+    classification: valid／invalid／uncertain。
+    candidate: valid 使用 Python int 0、1、2；其他使用 None。
+    confidence: Python float／int 0～1 或 None，不能直接放百分比。
+    """
+    if isinstance(raw, Analysis):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise TypeError("辨識結果須為 Analysis 或可映射成 Analysis 的字典。")
+    return Analysis(
+        classification=raw["classification"],
+        candidate=raw.get("candidate"),
+        confidence=raw.get("confidence"),
+        reason=raw.get("reason", ""),
+        engine=raw.get("engine", engine_name),
+        rule_reference=raw.get("rule_reference", ""),
+    )
+
+
+class AnalyzerAdapter:
+    name = "組員選票辨識模組"
+
+    def __init__(self, analyze_one):
+        if not callable(analyze_one):
+            raise TypeError("_connect_analyzer() 必須回傳可呼叫的辨識函式。")
+        self._analyze_one = analyze_one
+
+    @property
+    def ready(self):
+        return callable(self._analyze_one)
+
+    @property
+    def message(self):
+        return "辨識函式已載入。" if self.ready else "辨識函式尚未就緒。"
+
+    def analyze(self, image):
+        # 僅傳圖片副本，不傳生成標註或人工複檢結果。
+        raw = self._analyze_one(image.copy())
+        return _map_analysis(raw, self.name)
+
+
+def create_analyzer(config):
+    analyze_one = _connect_analyzer(deepcopy(config))
+    return AnalyzerAdapter(analyze_one)

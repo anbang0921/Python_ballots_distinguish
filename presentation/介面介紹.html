@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f5ef">
+<title>選票影像辨識｜介面與 Python 模組</title>
+<style>
+:root {
+  --paper:#f7f5ef; --surface:#fffefa; --ink:#242e2e; --muted:#64706d;
+  --line:#d8ddd5; --red:#a83b32; --soft:#e5efe8;
+  --pad:clamp(1.1rem,5vw,5.5rem); --gap:clamp(.8rem,2.3vw,2.6rem);
+  --h1:clamp(2.5rem,5.6vw,5.8rem); --h2:clamp(1.7rem,3.4vw,3.6rem);
+  --body:clamp(1rem,1.6vw,1.55rem); --small:clamp(.85rem,1.12vw,1.1rem);
+}
+* { box-sizing:border-box; }
+html,body { height:100%; margin:0; overflow:hidden; }
+body { background:var(--paper); color:var(--ink); font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif; }
+#presentation { height:100vh; height:100dvh; overflow-y:auto; overflow-x:hidden; scroll-snap-type:y mandatory; scrollbar-width:none; }
+#presentation::-webkit-scrollbar { display:none; }
+.slide { width:100vw; height:100vh; height:100dvh; overflow:hidden; scroll-snap-align:start; display:flex; flex-direction:column; position:relative; }
+.slide-content { flex:1; max-height:100%; overflow:hidden; display:flex; flex-direction:column; justify-content:center; gap:var(--gap); padding:var(--pad); padding-bottom:calc(var(--pad) + 3rem); }
+h1,h2,h3,p,figure,dl,dd { margin:0; }
+h1,h2 { font-weight:600; line-height:1.25; letter-spacing:-.035em; text-wrap:balance; }
+h1 { font-family:"Songti TC","Noto Serif TC",serif; font-size:var(--h1); }
+h2 { font-size:var(--h2); }
+h3 { font-size:clamp(1.2rem,2vw,2rem); line-height:1.4; }
+p,li,dd { font-size:var(--body); line-height:1.6; }
+.eyebrow { font-size:var(--small); letter-spacing:.08em; color:var(--muted); }
+.eyebrow::before { content:""; display:inline-block; width:2.2em; height:2px; background:var(--red); margin-right:.8em; vertical-align:middle; }
+.headline { display:flex; flex-direction:column; gap:clamp(.5rem,1.5vw,1.4rem); }
+.lead { max-width:38em; font-size:clamp(1.15rem,2vw,2rem); color:var(--muted); }
+.scope { border-left:4px solid var(--red); padding:clamp(1rem,2.5vw,2.3rem); background:var(--soft); display:flex; flex-direction:column; gap:.7rem; }
+.scope h3 { color:#316b5b; }
+.small { color:var(--muted); font-size:var(--small); line-height:1.65; }
+.two-col { display:grid; grid-template-columns:1fr 1fr; gap:clamp(1rem,3vw,3rem); }
+.panel { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:clamp(1rem,2.6vw,2.5rem); display:flex; flex-direction:column; gap:clamp(.75rem,1.5vw,1.4rem); min-width:0; }
+.panel p { color:var(--muted); }
+.module-name { color:var(--red); font-family:"SFMono-Regular",Consolas,monospace; font-size:clamp(1.5rem,2.6vw,2.6rem); }
+code { font-family:"SFMono-Regular",Consolas,monospace; }
+.code-box { padding:clamp(1rem,2.5vw,2.4rem); background:#24332e; color:#f7f5ef; border-radius:8px; min-width:0; }
+.code-box figcaption { color:#bfd0c5; font-size:var(--small); margin-bottom:1rem; }
+.code-box pre { margin:0; font-size:clamp(.95rem,1.55vw,1.5rem); line-height:1.75; white-space:pre-wrap; overflow-wrap:anywhere; }
+.points { margin:0; padding-left:1.3em; display:flex; flex-direction:column; justify-content:center; gap:clamp(.7rem,1.7vw,1.6rem); }
+.points li::marker { color:var(--red); }
+.flow { display:flex; align-items:center; gap:clamp(.4rem,1.4vw,1.4rem); }
+.flow-node { flex:1; text-align:center; padding:clamp(.7rem,1.7vw,1.6rem); border:1px solid var(--line); border-radius:7px; background:var(--surface); font-size:var(--body); }
+.flow-node.accent { background:var(--soft); }
+.arrow { font-size:clamp(1rem,2vw,2rem); color:var(--muted); }
+.method-list { border-top:1px solid var(--line); }
+.method { display:grid; grid-template-columns:1fr 1.15fr; gap:clamp(.6rem,2vw,2rem); padding:clamp(1rem,2.2vw,2rem) 0; border-bottom:1px solid var(--line); align-items:center; }
+.method dt { font-size:clamp(1rem,1.65vw,1.6rem); color:var(--red); overflow-wrap:anywhere; }
+.method dd { color:var(--muted); }
+.api { font-size:clamp(.95rem,1.4vw,1.4rem); line-height:1.8; color:var(--red); overflow-wrap:anywhere; }
+.steps { list-style:none; display:grid; grid-template-columns:repeat(4,1fr); gap:clamp(.7rem,2vw,2rem); padding:0; margin:0; }
+.steps li { border-top:2px solid var(--line); padding-top:clamp(.7rem,1.5vw,1.5rem); display:flex; flex-direction:column; gap:clamp(.4rem,1vw,1rem); }
+.steps li:first-child { border-top-color:var(--red); }
+.steps p { color:var(--muted); }
+.number { font-family:Georgia,serif; color:var(--red); font-size:clamp(1.6rem,3vw,3rem); }
+.contract { display:flex; justify-content:space-between; gap:clamp(.6rem,2vw,2rem); background:var(--soft); border-radius:8px; padding:clamp(.8rem,2vw,1.8rem); }
+.contract p { font-size:clamp(.95rem,1.4vw,1.4rem); }
+.toolbar { position:fixed; z-index:10; bottom:0; left:0; width:100%; display:flex; align-items:center; justify-content:space-between; gap:.4rem; padding:.55rem var(--pad); background:var(--paper); border-top:1px solid var(--line); }
+.toolbar-left,.toolbar-right { display:flex; gap:clamp(.3rem,1vw,1rem); align-items:center; }
+button { font:inherit; cursor:pointer; border:1px solid var(--line); border-radius:5px; background:var(--surface); color:var(--ink); min-height:36px; padding:.4rem .7rem; }
+button:focus-visible,a:focus-visible { outline:3px solid var(--red); outline-offset:3px; }
+button:disabled { opacity:.35; cursor:default; }
+.counter { font-size:clamp(.8rem,1.1vw,1rem); min-width:4.4em; text-align:center; }
+.keyboard-hint { font-size:clamp(.7rem,.95vw,.9rem); color:var(--muted); }
+.progress { position:fixed; z-index:11; bottom:0; left:0; width:100%; height:3px; pointer-events:none; }
+.progress span { display:block; width:20%; height:100%; background:var(--red); transition:width .2s; }
+dialog { width:min(90vw,720px); max-height:80dvh; border:1px solid var(--line); border-radius:10px; padding:clamp(1rem,3vw,2.5rem); background:var(--surface); color:var(--ink); }
+dialog::backdrop { background:#24332e66; }
+.dialog-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:1rem; }
+.dialog-heading h2 { font-size:clamp(1.2rem,2vw,1.8rem); }
+#notes-text { font-size:clamp(1rem,1.6vw,1.3rem); line-height:1.85; white-space:pre-line; }
+.notice { position:fixed; z-index:20; bottom:5rem; left:50%; transform:translateX(-50%); max-width:90vw; padding:1rem; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+.js .reveal { opacity:0; transform:translateY(8px); transition:opacity .25s,transform .25s; }
+.js .in-view .reveal { opacity:1; transform:none; }
+@media (max-height:700px) { :root { --pad:clamp(1rem,3vw,2rem); --gap:clamp(.7rem,1.6vw,1.2rem); --h1:clamp(2.3rem,5vw,4rem); --h2:clamp(1.5rem,3vw,2.6rem); } }
+@media (max-height:500px) { :root { --pad:clamp(.8rem,2vw,1.3rem); --gap:clamp(.5rem,1.3vw,.8rem); --h1:clamp(1.8rem,4.2vw,2.8rem); --h2:clamp(1.3rem,3vw,2rem); --body:clamp(.9rem,1.6vw,1.15rem); --small:clamp(.75rem,1.3vw,.9rem); } .slide-content { padding-bottom:4rem; } .headline { gap:.4rem; } h3 { font-size:1.15rem; } .scope,.panel,.code-box { padding:.8rem; } .method { padding:.65rem 0; } .code-box figcaption { margin-bottom:.5rem; } .code-box pre { font-size:.9rem; } .keyboard-hint { display:none; } .steps li { padding-top:.5rem; } .contract { padding:.65rem; } .lead { font-size:1.1rem; } }
+@media (max-width:600px) and (min-height:501px) { :root { --pad:1.2rem; --gap:1.2rem; --h1:clamp(2rem,9vw,3rem); --h2:clamp(1.5rem,6.5vw,2.1rem); --body:1rem; --small:.85rem; } .two-col { grid-template-columns:1fr; gap:1rem; } .panel,.scope { padding:1rem; } .code-box { padding:1rem; } .code-box pre { font-size:.86rem; } .method { grid-template-columns:1fr; gap:.35rem; padding:1rem 0; } .method dt { font-size:1rem; } .flow { gap:.35rem; } .flow-node { padding:.6rem .4rem; font-size:.9rem; } .steps { grid-template-columns:1fr 1fr; gap:1rem; } .steps h3 { font-size:1.15rem; } .steps p { font-size:.95rem; } .contract { flex-direction:column; gap:.6rem; } .contract p { font-size:.9rem; } .keyboard-hint { display:none; } .toolbar { padding:.5rem .8rem; } .toolbar button { padding:.35rem .55rem; } }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { transition-duration:.01ms!important; animation-duration:.01ms!important; } .js .reveal { transform:none; } }
+@media print { html,body,#presentation { height:auto; overflow:visible; } .slide { break-after:page; } .toolbar,.progress { display:none; } .js .reveal { opacity:1; transform:none; } }
+</style>
+</head>
+<body>
+<main id="presentation" aria-label="選票影像辨識：介面與 Python 模組，共五頁">
+<section class="slide" id="slide-1" aria-labelledby="title-1">
+<div class="slide-content">
+<div class="headline reveal"><p class="eyebrow">PYTHON 期末專題 · 介面</p><h1 id="title-1">選票影像辨識</h1></div>
+<p class="lead reveal">針對三位候選人的選票，依中選會圖例判斷有效或無效；無法確認時交由人工複檢。</p>
+<div class="scope reveal"><h3>我負責的部分：操作介面</h3><p>生成或上傳圖片 → 預覽與結果顯示 → 人工複檢與匯出</p></div>
+<p class="small reveal">其他分工：模擬選票、影像處理與判定、統計圖表。</p>
+</div>
+<template class="speaker-note">我們這組做三位候選人的選票影像辨識，依中選會圖例判讀票別與圈選對象。我負責操作介面，提供圖片輸入、預覽、結果顯示與紀錄匯出。模擬選票、影像處理、判定和統計由其他組員負責。</template>
+</section>
+<section class="slide" id="slide-2" aria-labelledby="title-2">
+<div class="slide-content">
+<div class="headline reveal"><p class="eyebrow">01 / Flask</p><h2 id="title-2">連接網頁與 Python</h2></div>
+<div class="flow reveal"><div class="flow-node">網頁操作</div><span class="arrow" aria-hidden="true">→</span><div class="flow-node accent">Flask 路由</div><span class="arrow" aria-hidden="true">→</span><div class="flow-node">Python 函式</div></div>
+<div class="two-col reveal"><figure class="code-box"><figcaption>首頁路由</figcaption><pre><code>@app.get("/")
+def index():
+    return render_template(
+        "index.html"
+    )</code></pre></figure><ul class="points"><li>接收上傳、辨識與匯出請求。</li><li>回傳網頁、結果資料或下載檔案。</li></ul></div>
+</div>
+<template class="speaker-note">Flask 負責連接網頁與 Python。這段路由收到首頁請求後，載入 index.html。上傳、辨識和匯出也透過路由呼叫對應函式，再回傳資料或檔案。畫面由 HTML、CSS 呈現，JavaScript 更新預覽與結果。</template>
+</section>
+<section class="slide" id="slide-3" aria-labelledby="title-3">
+<div class="slide-content">
+<div class="headline reveal"><p class="eyebrow">02 / Pillow</p><h2 id="title-3">處理上傳圖片</h2></div>
+<dl class="method-list reveal"><div class="method"><dt><code>Image.open()</code></dt><dd>讀取 PNG、JPEG、WebP 圖片。</dd></div><div class="method"><dt><code>ImageOps.exif_transpose()</code></dt><dd>依拍攝資訊修正圖片方向。</dd></div><div class="method"><dt><code>convert("RGB")</code></dt><dd>透明區域先補白，再統一色彩模式。</dd></div></dl>
+<div class="flow reveal"><div class="flow-node">上傳圖檔</div><span class="arrow" aria-hidden="true">→</span><div class="flow-node accent">RGB 圖片</div><span class="arrow" aria-hidden="true">→</span><div class="flow-node">PNG 預覽</div></div>
+</div>
+<template class="speaker-note">Pillow 先讀取圖片，再依 EXIF 資訊修正拍攝方向。透明區域補白後，統一成 RGB，並轉成 PNG 供介面預覽。這些處理讓不同來源的圖片使用相同格式。</template>
+</section>
+<section class="slide" id="slide-4" aria-labelledby="title-4">
+<div class="slide-content">
+<div class="headline reveal"><p class="eyebrow">03 / json・csv</p><h2 id="title-4">讀取設定與匯出紀錄</h2></div>
+<div class="two-col reveal"><article class="panel"><h3 class="module-name">json</h3><p class="api"><code>json.loads()</code> ／ <code>json.dumps()</code></p><p>讀取候選人設定；匯出完整的判讀與複檢資料。</p></article><article class="panel"><h3 class="module-name">csv</h3><p class="api"><code>csv.DictWriter()</code></p><p>每張票一列，供試算表整理與後續統計。</p></article></div>
+<p class="small reveal">兩者皆為 Python 標準函式庫。</p>
+</div>
+<template class="speaker-note">json 和 csv 都是 Python 標準函式庫。json 讀取候選人設定，也能匯出完整的判讀與複檢資料。csv 把每張票展開成一列，方便用試算表開啟，或交給統計組員使用。</template>
+</section>
+<section class="slide" id="slide-5" aria-labelledby="title-5">
+<div class="slide-content">
+<div class="headline reveal"><p class="eyebrow">04 / 操作與串接</p><h2 id="title-5">介面操作流程</h2></div>
+<ol class="steps reveal"><li><span class="number">1</span><h3>取得圖片</h3><p>一鍵生成或本機上傳。</p></li><li><span class="number">2</span><h3>預覽影像</h3><p>確認載入的選票。</p></li><li><span class="number">3</span><h3>顯示結果</h3><p>查看票別、候選人與理由。</p></li><li><span class="number">4</span><h3>複檢與匯出</h3><p>保留人工結果，下載紀錄。</p></li></ol>
+<div class="contract reveal"><p>生成模組：<code>generate()</code> → 圖片</p><p>辨識模組：<code>analyze(image)</code> → 結果</p></div>
+<p class="small reveal">生成與辨識模組接入後，啟用對應按鈕。</p>
+</div>
+<template class="speaker-note">使用者生成或上傳圖片後，可以預覽、查看判讀結果，再填寫人工複檢並匯出。介面預留 generate() 和 analyze(image) 兩個入口，分別接收組員的選票圖片與判讀結果；模組接入後，對應按鈕才會啟用。</template>
+</section>
+</main>
+<nav class="toolbar" aria-label="簡報控制"><div class="toolbar-left"><button id="prev" aria-label="上一頁">←</button><span id="counter" class="counter" aria-live="polite">01 / 05</span><button id="next" aria-label="下一頁">→</button><span class="keyboard-hint">方向鍵切頁 · N 講稿 · F 全螢幕</span></div><div class="toolbar-right"><button id="notes-button" aria-haspopup="dialog">講稿</button><button id="fullscreen" aria-label="切換全螢幕">全螢幕</button></div></nav>
+<div class="progress" role="progressbar" aria-label="簡報進度" aria-valuemin="1" aria-valuemax="5" aria-valuenow="1"><span id="progress-fill"></span></div>
+<div class="notice" id="notice" role="status" hidden></div>
+<dialog id="notes-dialog" aria-labelledby="notes-title"><div class="dialog-heading"><h2 id="notes-title">本頁講稿</h2><button id="close-notes" aria-label="關閉講稿">關閉</button></div><p id="notes-text"></p></dialog>
+<script>
+// 無外部函式庫；可直接以 file:// 開啟。講稿與導覽均在本檔內。
+class PresentationController {
+  constructor() {
+    this.slides = [...document.querySelectorAll('.slide')];
+    this.current = 0;
+    this.lastWheel = 0;
+    this.scroller = document.getElementById('presentation');
+    this.dialog = document.getElementById('notes-dialog');
+    document.documentElement.classList.add('js');
+    this.observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) entry.target.classList.add('in-view');
+      }
+      // 以目前座標判斷，避免 resize 後延遲送達的觀察事件改錯頁碼。
+      const visible = Math.round(this.scroller.scrollTop / this.scroller.clientHeight);
+      this.update(Math.max(0, Math.min(this.slides.length - 1, visible)));
+    }, {root:this.scroller,threshold:[0,.25,.6]});
+    this.slides.forEach(slide => this.observer.observe(slide));
+    document.getElementById('prev').addEventListener('click', () => this.go(this.current - 1));
+    document.getElementById('next').addEventListener('click', () => this.go(this.current + 1));
+    document.getElementById('notes-button').addEventListener('click', () => this.showNotes());
+    document.getElementById('close-notes').addEventListener('click', () => this.dialog.close());
+    document.getElementById('fullscreen').addEventListener('click', () => this.fullscreen());
+    this.dialog.addEventListener('click', event => { if(event.target === this.dialog) { const r = this.dialog.getBoundingClientRect(); if(event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) this.dialog.close(); } });
+    document.addEventListener('keydown', event => this.onKey(event));
+    window.addEventListener('wheel', event => this.onWheel(event), {passive:false});
+    let start = null;
+    document.addEventListener('touchstart', event => { if(!this.dialog.open && event.touches.length === 1) start = {x:event.touches[0].clientX,y:event.touches[0].clientY}; }, {passive:true});
+    document.addEventListener('touchend', event => { if(!start || this.dialog.open) return; const dx = event.changedTouches[0].clientX - start.x; const dy = event.changedTouches[0].clientY - start.y; if(Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) this.go(this.current + (dx < 0 ? 1 : -1)); start = null; }, {passive:true});
+    window.addEventListener('resize', () => this.go(this.current, false));
+    const fromHash = Number(location.hash.match(/^#slide-(\d+)$/)?.[1] || 1) - 1;
+    this.go(fromHash, false);
+  }
+  update(index) {
+    this.current = index;
+    const page = index + 1;
+    document.getElementById('counter').textContent = `${String(page).padStart(2,'0')} / ${String(this.slides.length).padStart(2,'0')}`;
+    document.getElementById('prev').disabled = index === 0;
+    document.getElementById('next').disabled = index === this.slides.length - 1;
+    document.getElementById('progress-fill').style.width = `${page / this.slides.length * 100}%`;
+    document.querySelector('.progress').setAttribute('aria-valuenow', page);
+    try { history.replaceState(null, '', `#slide-${page}`); } catch (_) { /* file: 封鎖 history 時仍可導覽 */ }
+  }
+  go(index, smooth = true) {
+    index = Math.max(0, Math.min(this.slides.length - 1, index));
+    this.update(index);
+    this.slides[index].classList.add('in-view');
+    // 切頁立即定位；頁內內容的淡入負責轉場，快速按鍵也不會跳錯頁。
+    this.scroller.scrollTo({top:index * this.scroller.clientHeight,behavior:'instant'});
+  }
+  onKey(event) {
+    if (this.dialog.open || event.altKey || event.ctrlKey || event.metaKey) return;
+    const onControl = event.target.closest('button,a,input,textarea,select');
+    if (onControl && [' ', 'Enter'].includes(event.key)) return;
+    if (['ArrowRight','ArrowDown','PageDown',' '].includes(event.key)) { event.preventDefault(); this.go(this.current + 1); }
+    else if (['ArrowLeft','ArrowUp','PageUp'].includes(event.key)) { event.preventDefault(); this.go(this.current - 1); }
+    else if (event.key === 'Home') { event.preventDefault(); this.go(0); }
+    else if (event.key === 'End') { event.preventDefault(); this.go(this.slides.length - 1); }
+    else if (event.key.toLowerCase() === 'n') this.showNotes();
+    else if (event.key.toLowerCase() === 'f') this.fullscreen();
+  }
+  onWheel(event) {
+    if (this.dialog.open || event.ctrlKey) return;
+    event.preventDefault();
+    if (Math.abs(event.deltaY) < 12 || Date.now() - this.lastWheel < 700) return;
+    this.lastWheel = Date.now();
+    this.go(this.current + Math.sign(event.deltaY));
+  }
+  showNotes() {
+    document.getElementById('notes-title').textContent = `第 ${this.current + 1} 頁講稿`;
+    document.getElementById('notes-text').textContent = this.slides[this.current].querySelector('.speaker-note').content.textContent.trim();
+    this.dialog.showModal();
+  }
+  async fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+      else throw new Error('unsupported');
+    } catch (_) {
+      const notice = document.getElementById('notice');
+      notice.textContent = '此瀏覽器無法進入全螢幕，仍可正常切換投影片。';
+      notice.hidden = false;
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = setTimeout(() => { notice.hidden = true; }, 5000);
+    }
+  }
+}
+new PresentationController();
+</script>
+</body>
+</html>

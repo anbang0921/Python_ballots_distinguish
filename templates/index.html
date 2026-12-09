@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>選票辨識工作台｜Python 期末專案</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">跳到操作區</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="選票辨識工作台首頁">
+      <span class="brand-mark" aria-hidden="true">票</span>
+      <span>選票辨識工作台<small>PYTHON · FINAL PROJECT</small></span>
+    </a>
+    <nav aria-label="主選單">
+      <a href="#workspace" class="nav-active">辨識工作台</a>
+      <a href="#history">操作紀錄</a>
+      <a href="/presentation/介面介紹.html" target="_blank" rel="noopener">專案簡報 <span aria-hidden="true">↗</span></a>
+    </nav>
+    <span class="local-tag"><i></i>本機執行</span>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">PYTHON 期末專案</p><h1 id="page-title">選票影像檢視與判讀</h1>
+        <p class="intro-copy">載入圖片、查看辨識結果，並記錄人工複檢。</p></div>
+      <div class="session-count"><strong id="total-count">00</strong><span>本次載入選票</span></div>
+    </section>
+
+    <div id="engine-notice" class="notice"><span class="notice-dot" aria-hidden="true"></span><p id="engine-message">正在連接本機服務…</p><span class="notice-label" id="engine-label">連線中</span><button id="refresh-state" class="button secondary compact" type="button">重新整理狀態</button></div>
+    <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+
+    <section id="workspace" class="workspace" aria-label="選票操作區">
+      <section class="panel input-panel" aria-labelledby="input-title">
+        <div class="panel-heading"><span class="step">01</span><h2 id="input-title">取得選票</h2></div>
+        <div class="tabs" role="tablist" aria-label="選票來源">
+          <button id="tab-generate" class="tab" role="tab" aria-selected="false" aria-controls="pane-generate" tabindex="-1">模擬選票</button>
+          <button id="tab-upload" class="tab selected" role="tab" aria-selected="true" aria-controls="pane-upload">上傳圖片</button>
+        </div>
+        <div id="pane-generate" role="tabpanel" aria-labelledby="tab-generate" hidden>
+          <p class="panel-description">呼叫組員的選票生成模組，載入產生的圖片。</p>
+          <p id="generator-status" class="module-status">生成模組未接上</p>
+          <button id="generate" class="button primary wide" disabled><span aria-hidden="true">＋</span> 一鍵生成模擬票</button>
+          <p id="generator-hint" class="hint generator-hint">接上模組後啟用，目前可使用「上傳圖片」。</p>
+        </div>
+        <div id="pane-upload" role="tabpanel" aria-labelledby="tab-upload">
+          <p class="panel-description">上傳本機選票圖片，每次一張。</p>
+          <label class="dropzone" id="dropzone" for="image-input">
+            <svg viewBox="0 0 40 40" width="42" height="42" fill="none" aria-hidden="true"><path d="M9 24v9h22v-9M20 27V7M12 15l8-8 8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <strong>選擇圖片或拖曳到這裡</strong><span>PNG、JPG、WEBP</span><small id="upload-limit">單張上限 10 MB・2,000 萬像素</small>
+          </label>
+          <input id="image-input" class="file-input" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-label="選擇選票圖片">
+          <p class="hint">圖片在本機處理，原始檔案不變。</p>
+        </div>
+        <div class="candidate-list"><p class="eyebrow">本次選票候選人</p><ol id="candidate-list"></ol></div>
+      </section>
+
+      <section class="panel preview-panel" aria-labelledby="preview-title">
+        <div class="panel-heading preview-heading"><div><span class="step">02</span><h2 id="preview-title" tabindex="-1">影像預覽</h2></div><span class="badge neutral" id="source-badge">尚未載入</span></div>
+        <div class="preview-stage" id="preview-stage">
+          <div class="preview-loading"><p id="image-loading" class="hint" role="status" hidden>正在載入選票影像…</p><button id="retry-image" class="button secondary compact" hidden>重新載入圖片</button></div>
+          <div class="empty-preview" id="empty-preview">
+            <div class="ballot-outline" aria-hidden="true"><div></div><div></div><div></div><span>＋</span></div>
+            <h3>尚未載入圖片</h3><p>選擇本機圖片，或接入生成模組。</p>
+          </div>
+          <button id="enlarge" class="image-button" aria-label="放大選票圖片" hidden><img id="ballot-image" alt="目前選取的選票圖片"><span class="zoom-hint">點擊放大 ↗</span></button>
+        </div>
+        <div class="image-info"><span id="image-name">等待選票</span><span id="image-size">—</span></div>
+        <details id="expected-box" class="expected-box" hidden><summary>生成模組提供的標註</summary><p id="expected-answer"></p><p id="expected-rule"></p><small>供核對使用，與系統辨識結果分開保存。</small></details>
+        <div class="preview-actions"><a id="download-image" class="text-link" hidden download="選票.png">下載這張圖片 ↓</a><span class="hint">點擊圖片可放大檢視</span></div>
+      </section>
+
+      <section class="panel result-panel" aria-labelledby="result-title">
+        <div class="panel-heading"><span class="step">03</span><h2 id="result-title">判讀結果</h2></div>
+        <div class="result-status" id="result-status" data-kind="pending"><div class="status-symbol" id="result-symbol" aria-hidden="true">—</div><span id="result-badge">等待載入</span><p id="result-description">請先載入選票圖片。</p></div>
+        <dl class="result-details"><div><dt>圈選對象</dt><dd id="result-candidate">—</dd></div><div><dt>判斷信心度</dt><dd id="result-confidence">—</dd></div><div><dt>判定依據</dt><dd id="result-rule">—</dd></div></dl>
+        <p class="confidence-note" id="confidence-note">信心度由辨識模組提供。</p>
+        <button id="analyze" class="button primary wide" disabled>開始辨識 <span aria-hidden="true">→</span></button>
+        <p class="hint engine-hint" id="analyze-hint">辨識模組未接上</p>
+        <div class="review-summary" id="review-summary" hidden><p class="eyebrow">人工複檢</p><strong id="review-result"></strong><p id="review-rule"></p><p id="review-note"></p></div>
+        <button id="open-review" class="button secondary wide" disabled>人工複檢</button>
+      </section>
+    </section>
+
+    <details class="rules-reference" id="rules-reference"><summary>判定依據：中選會有效票、無效票圖例</summary>
+      <ul>
+        <li>壓線、部分印出或多個印記，須依圖例辨別圈選對象與痕跡。</li>
+        <li>同一位置重複圈蓋、可辨識的摺疊反印，與圈選不同候選人的情形有別。</li>
+        <li>「待人工複檢」表示系統尚無法判定，不是法定票種。</li>
+      </ul>
+      <p><a href="https://info.cec.gov.tw/vote2026/static/file/fb2c5ff658f6446b84b6b9479dd69da3.pdf" target="_blank" rel="noopener">中選會認定圖例 ↗</a><a href="https://law.cec.gov.tw/LawContent.aspx?id=GL000292" target="_blank" rel="noopener">公職人員選舉罷免法第 64 條 ↗</a></p>
+      <small>本專案用於課堂影像分析；實際開票依選務程序認定。</small>
+    </details>
+
+    <section id="history" class="history-section" aria-labelledby="history-title">
+      <div class="section-heading"><div><p class="eyebrow">SESSION RECORDS</p><h2 id="history-title">本次操作紀錄 <span id="history-count">0</span></h2></div><div class="export-actions"><button id="export-zip" class="button primary compact" disabled>完整 ZIP ↓</button><button id="export-csv" class="button secondary compact" disabled>匯出 CSV ↓</button><button id="export-json" class="button secondary compact" disabled>JSON ↓</button></div></div>
+      <p class="history-note">服務關閉後紀錄會清空。完整 ZIP 包含圖片、JSON 與 CSV；匯出一律包含全部紀錄。</p>
+      <div class="history-tools"><label for="history-search">搜尋檔名<input id="history-search" type="search" placeholder="輸入檔名"></label><label for="history-filter">系統判定<select id="history-filter"><option value="all">全部</option><option value="pending">尚未辨識</option><option value="valid">有效票</option><option value="invalid">無效票</option><option value="uncertain">待人工複檢</option></select></label><span id="filter-count" class="hint" aria-live="polite">顯示 0 / 0 筆</span></div>
+      <div class="history-empty" id="history-empty">尚無操作紀錄</div>
+      <div id="history-table-wrap" class="table-wrap" hidden><table><thead><tr><th scope="col">選票</th><th scope="col">來源</th><th scope="col">系統判定</th><th scope="col">人工複檢</th><th scope="col">操作</th></tr></thead><tbody id="history-body"></tbody></table></div>
+    </section>
+    <footer><span>Python 期末專案 · 第 4 部分：介面</span></footer>
+  </main>
+
+  <dialog id="review-dialog" class="review-dialog" aria-labelledby="review-title">
+    <div class="dialog-heading"><h2 id="review-title">人工複檢</h2><button type="button" id="close-review" class="icon-button" aria-label="關閉人工複檢">×</button></div>
+    <div class="review-layout">
+      <figure class="review-preview"><button type="button" id="review-enlarge" class="review-image-button" aria-label="放大複檢中的選票"><img id="review-image" alt="複檢中的選票"><span>放大檢視 ↗</span></button><figcaption id="review-image-name"></figcaption></figure>
+      <form id="review-form">
+        <p class="panel-description">依中選會圖例記錄結果。系統原始判定另行保留。</p>
+        <label for="review-classification">複檢結果</label><select id="review-classification" required><option value="" disabled>請選擇結果</option><option value="valid">有效票</option><option value="invalid">無效票</option><option value="uncertain">待人工複檢</option></select>
+        <div id="review-candidate-field" class="field"><label for="review-candidate">圈選對象</label><select id="review-candidate" required></select></div>
+        <div class="field"><label for="review-rule-input">判定依據 <span class="optional">（選填）</span></label><input id="review-rule-input" type="text" maxlength="300" placeholder="中選會圖例編號或法條"></div>
+        <div class="field"><label for="review-note-input">複檢備註 <span class="optional">（選填）</span></label><textarea id="review-note-input" rows="3" maxlength="500" placeholder="填寫複檢原因"></textarea></div>
+        <p id="review-error" class="inline-error" role="alert" hidden></p>
+        <button type="button" id="review-refresh" class="button secondary wide" hidden>重新取得狀態，保留草稿</button>
+        <button type="submit" id="save-review" class="button primary wide">儲存複檢結果</button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="image-dialog" class="image-dialog" aria-labelledby="image-dialog-name">
+    <div class="dialog-heading"><h2 id="image-dialog-name">選票圖片</h2><button id="close-image" class="icon-button" aria-label="關閉放大圖片">×</button></div>
+    <div class="zoom-tools"><button id="zoom-out" class="button secondary compact" aria-label="縮小圖片">－</button><span id="zoom-value" aria-live="polite">100%</span><button id="zoom-in" class="button secondary compact" aria-label="放大圖片">＋</button><button id="zoom-fit" class="button secondary compact">符合視窗</button><span class="hint">放大後可捲動查看細節</span></div>
+    <div id="zoom-viewport" class="zoom-viewport" tabindex="0" aria-label="可捲動的選票圖片"><img id="large-image" alt="放大的選票圖片"></div>
+  </dialog>
+  <noscript><p class="feedback">此介面需要啟用 JavaScript 才能載入及處理選票。</p></noscript>
+</body>
+</html>
