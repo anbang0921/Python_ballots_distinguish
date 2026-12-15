@@ -89,3 +89,23 @@ result = classify_ballot(img_bgr)
 - **有效票**：印章僅落在單一候選人整欄內（包含蓋在上方空白格、蓋在下方 `1/2/3` 數字區、同欄重複蓋章、壓在單一候選人的上方外框）。
 - **不確定票**：單一印章橫跨在兩位候選人中間的分隔線上（1-2 或 2-3 之間），需人工複檢。
 - **無效票**：兩位以上不同候選人皆被蓋章（複選），或三個欄位皆無印章（空白）。
+
+
+## 第 5 部分：統計與畫圖（analytics.py）
+
+接收 classifier 的辨識結果清單，產生選票統計圖與系統準確率圖，
+圖片存放在 `output/`。需安裝 `matplotlib`（已列入 requirements.txt）。
+
+```python
+from analytics import create_report
+
+# results 是 classify_ballot() 回傳 dict 的清單
+# ground_truth 是正確答案清單，例如 ["1", "2", "invalid", ...]
+report = create_report(results, ground_truth)
+print(report["summary"])    # 各候選人得票、無效票、不確定票
+print(report["accuracy"])   # 正確數與準確率
+```
+
+桌面介面可直接用 `analyze_ballots(ballots)`，會自動以人工複檢結果計算準確率。
+
+測試：`python3 -m unittest test_analytics -v`
