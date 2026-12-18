@@ -8,14 +8,14 @@
     "top_y": 80,
     "mid_y": 230,
     "bottom_y": 370,
+    "stamp_radius": 20,
     "candidate_columns": {
-      "1": [30, 80, 210, 370],
-      "2": [210, 80, 390, 370],
-      "3": [390, 80, 570, 370]
+      "1": [30, 80, 162, 370],
+      "2": [234, 80, 366, 370],
+      "3": [438, 80, 570, 370]
     }
   },
   "classifier": {
-    "min_contour_area": 80,
-    "overlap_min_px": 5
+    "min_contour_area": 80
   }
 }

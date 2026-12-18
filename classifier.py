@@ -1,20 +1,11 @@
-import json #引入JSON 讀取預設值的資料
 import cv2
 import numpy as np
 
-# 從 config.json 讀取選票尺寸、候選人欄位與判定預設值
-with open("config.json", "r", encoding="utf-8") as f:
-    Config = json.load(f)
+from ballot_config import BALLOT, CONFIG, COLUMNS as CANDIDATE_COLUMNS, STAMP_RADIUS
 
-BALLOT_WIDTH = Config["ballot"]["width"]
-BALLOT_HEIGHT = Config["ballot"]["height"]
-TOP_Y = Config["ballot"]["top_y"]
-MID_Y = Config["ballot"]["mid_y"]
-BOTTOM_Y = Config["ballot"]["bottom_y"]
-CANDIDATE_COLUMNS = Config["ballot"]["candidate_columns"]
-
-MIN_CONTOUR_AREA = Config["classifier"]["min_contour_area"]
-OVERLAP_MIN_PX = Config["classifier"]["overlap_min_px"]
+BALLOT_WIDTH, BALLOT_HEIGHT = BALLOT["width"], BALLOT["height"]
+TOP_Y, MID_Y, BOTTOM_Y = BALLOT["top_y"], BALLOT["mid_y"], BALLOT["bottom_y"]
+MIN_CONTOUR_AREA = CONFIG["classifier"]["min_contour_area"]
 
 
 # 紅色在 HSV 色彩空間的上下界
@@ -25,7 +16,7 @@ RED_UPPER_2 = np.array([180, 255, 255])
 
 
 
-def draw_stamp(img, center, radius=30, color=(35, 28, 215), thickness=4):
+def draw_stamp(img, center, radius=STAMP_RADIUS, color=(35, 28, 215), thickness=4):
     # 繪製正式選票印章（圓圈 + 垂直線切一半 + 圓心開 45 度拉到邊緣）
     cx = center[0]
     cy = center[1]
@@ -41,68 +32,78 @@ def draw_stamp(img, center, radius=30, color=(35, 28, 215), thickness=4):
 
 
 
-def find_all_stamps(img):
+def _stamp_regions(img):
     # 在整張選票上用 HSV 抓出所有紅色印章的外框座標
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     mask1 = cv2.inRange(hsv, RED_LOWER_1, RED_UPPER_1)
     mask2 = cv2.inRange(hsv, RED_LOWER_2, RED_UPPER_2)
     red_mask = cv2.bitwise_or(mask1, mask2)
 
-    # 去雜點 再連成完整一塊 (防止印章割裂變多塊)
-    open_kernel = np.ones((3, 3), np.uint8)
-    close_kernel = np.ones((9, 9), np.uint8)
-    red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_OPEN, open_kernel)
-    red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, close_kernel)
+    # 只用閉運算連接印章碎片。壓線判斷仍以原始紅色像素為準。
+    joined = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(joined)
+    for i, (x, y, w, h, area) in enumerate(stats[1:].tolist(), 1):
+        if area < MIN_CONTOUR_AREA:
+            continue
+        region = np.s_[y:y+h, x:x+w]
+        ink = (labels[region] == i) & (red_mask[region] != 0)
+        # 每顆章各自比較紅色強度，排除繪圖平滑邊緣造成的淡紅暈。
+        blue, green, red = cv2.split(img[region])
+        strength = cv2.subtract(red, cv2.max(blue, green))
+        yy, xx = np.nonzero(ink & (strength >= strength[ink].max() * (2 / 3)))
+        yield (x, y, w, h), (xx + x, yy + y)
 
-    contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    stamp_boxes = []
-    for c in contours:
-        if cv2.contourArea(c) >= MIN_CONTOUR_AREA:
-            stamp_boxes.append(cv2.boundingRect(c))
 
-    return stamp_boxes
+def find_all_stamps(img):
+    return [box for box, _ in _stamp_regions(img)]
+
+
+def nearest_columns(stamp_box, ink=None):
+    """回傳最近的欄位和距離。距離為零代表印跡進入欄內或碰到格線。"""
+    if ink is None:
+        x, y, w, h = stamp_box
+        x1, y1, x2, y2 = x, y, x+w-1, y+h-1
+    else:
+        x1, y1 = x2, y2 = ink
+    distances = {}
+    for num, (left, top, right, bottom) in CANDIDATE_COLUMNS.items():
+        dx = np.maximum(0, np.maximum(left-x2, x1-right))
+        dy = np.maximum(0, np.maximum(top-y2, y1-bottom))
+        distances[num] = float(np.hypot(dx, dy).min())
+    distance = min(distances.values())
+    return [n for n, d in distances.items() if d == distance], distance
 
 
 def get_touched_candidates(stamp_box):
-    # 檢查印章外框壓到了哪幾位候選人的欄位
-    sx1, sy1, sw, sh = stamp_box
-    sx2 = sx1 + sw
-    sy2 = sy1 + sh
-    touched = []
-
-    for num, (cx1, cy1, cx2, cy2) in CANDIDATE_COLUMNS.items():
-        overlap_x = min(sx2, cx2) - max(sx1, cx1)
-        overlap_y = min(sy2, cy2) - max(sy1, cy1)
-        if overlap_x >= OVERLAP_MIN_PX and overlap_y >= OVERLAP_MIN_PX:
-            touched.append(num)
-
-    return touched
+    nearest, distance = nearest_columns(stamp_box)
+    return nearest if distance == 0 else []
 
 
 def classify_ballot(img):
     # 設定為寬 600、高 400
     aligned_img = cv2.resize(img, (BALLOT_WIDTH, BALLOT_HEIGHT))
-    stamp_boxes = find_all_stamps(aligned_img)
-
-    touched_set = set()   
-    has_cross_border = False  
-
-    for box in stamp_boxes:
-        touched = get_touched_candidates(box)
-        if len(touched) >= 2:
+    stamp_boxes, touched_set = [], set()
+    has_cross_border = has_outside = False
+    nearest = []
+    for box, ink in _stamp_regions(aligned_img):
+        stamp_boxes.append(box)
+        nearest, distance = nearest_columns(box, ink)
+        if distance > 0:
+            has_outside = True
+        elif len(nearest) > 1:
             has_cross_border = True
-        for num in touched:
-            touched_set.add(num)
+        else:
+            touched_set.update(nearest)
 
     winner = None
-    if has_cross_border:
-        status = "uncertain"
-        box_color = (0, 165, 255)
-        tag_text = "UNCERTAIN"
-    elif len(touched_set) >= 2:
+    if len(touched_set) >= 2:
         status = "invalid"
         box_color = (0, 0, 220)
         tag_text = "INVALID (MULTI)"
+    elif has_cross_border or (has_outside and touched_set):
+        status = "uncertain"
+        box_color = (0, 165, 255)
+        tag_text = "UNCERTAIN"
     elif len(touched_set) == 1:
         status = "valid"
         winner = list(touched_set)[0]
@@ -111,7 +112,7 @@ def classify_ballot(img):
     else:
         status = "invalid"
         box_color = (0, 0, 220)
-        tag_text = "INVALID (BLANK)"
+        tag_text = "INVALID (OUTSIDE)" if stamp_boxes else "INVALID (BLANK)"
 
     # 在選票上框出印章，並在左上角標示結果
     marked_img = aligned_img.copy()
@@ -122,6 +123,7 @@ def classify_ballot(img):
     return {
         "status": status,
         "winner": winner,
+        "nearest": nearest[0] if len(stamp_boxes) == len(nearest) == 1 else None,
         "tag_text": tag_text,
         "marked_image": marked_img,
     }

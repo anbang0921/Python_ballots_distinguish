@@ -1,4 +1,3 @@
-import json
 import os
 import tkinter as tk
 from contextlib import suppress
@@ -6,20 +5,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from unittest.mock import patch
 
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "20000000")
 os.environ.setdefault("MPLBACKEND", "Agg")
-os.chdir(Path(__file__).resolve().parent)  # classifier 從專案目錄讀取 config.json
 import cv2
 import numpy as np
 from alignment import align_ballot
+from ballot_config import CONFIG, WIDTH, HEIGHT
 from classifier import classify_ballot
+from create import make_ballot
 
 BG, INK, GRAY, RED = "#f4f5f7", "#202328", "#616875", "#b83530"
 PENDING = "尚未複檢"
 MAX_BYTES = 256 * 1024**2
-REPORT_DIR = Path("output")
+REPORT_DIR = Path(__file__).resolve().parent / CONFIG["output_dir"]
 
 
 @dataclass
@@ -41,14 +40,11 @@ class Ballot:
 
 
 def make_samples(start):
-    # create.py 匯入時會開啟獨立視窗，只在匯入期間略過這兩個元件。
-    with patch.object(tk, "Tk"), patch.object(tk, "Button"):
-        from create import make_ballot
     batch = []
     for i in range(10):
         image, label, _ = make_ballot()
         bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
-        if (bgr.shape != (400, 600, 3) or bgr.dtype != np.uint8
+        if (bgr.shape != (HEIGHT, WIDTH, 3) or bgr.dtype != np.uint8
                 or label not in ("1", "2", "3", "invalid", "uncertain")):
             raise ValueError("請確認產票模組的圖片尺寸與答案格式。")
         batch.append(Ballot(f"模擬票 {start+i+1}", bgr, expected=label))
@@ -99,7 +95,7 @@ class BallotApp:
         self.menu = tk.Menu(self.review, tearoff=False)
         self.review.configure(menu=self.menu)
         self.choice = tk.StringVar()
-        candidates = json.loads(Path("config.json").read_text(encoding="utf-8"))["candidates"]
+        candidates = CONFIG["candidates"]
         options = ["有效票 · " + name for name in candidates] + ["無效票", "不確定票"]
         for text in options:
             self.menu.add_radiobutton(label=text, value=text, variable=self.choice, command=self.save_review)
@@ -136,7 +132,7 @@ class BallotApp:
                     image = 255 - ((255 - image[:, :, :3]) * alpha // 255).astype(np.uint8)
                 available -= image.nbytes
                 h, w = image.shape[:2]
-                batch.append(Ballot(path.name, image, correct=(2*w != 3*h)))
+                batch.append(Ballot(path.name, image, correct=(HEIGHT*w != WIDTH*h)))
             except (OSError, cv2.error):
                 continue
         self.add(batch)
@@ -145,7 +141,7 @@ class BallotApp:
 
     def generate_batch(self):
         try:
-            if sum(b.image.nbytes for b in self.ballots) + 10*600*400*3 > MAX_BYTES:
+            if sum(b.image.nbytes for b in self.ballots) + 10*WIDTH*HEIGHT*3 > MAX_BYTES:
                 raise ValueError("圖片已達容量上限，請分批處理。")
             self.add(make_samples(sum(b.expected is not None for b in self.ballots)))
         except Exception as error:
@@ -206,6 +202,9 @@ class BallotApp:
             if ballot.result:
                 status, winner = ballot.result["status"], ballot.result["winner"]
                 label = {"valid": f"有效票 · {winner} 號", "invalid": "無效票", "uncertain": "不確定票"}[status]
+                if ballot.result["tag_text"] == "INVALID (OUTSIDE)":
+                    nearest = ballot.result["nearest"]
+                    label = f"無效票 · 靠近 {nearest} 號但未碰線" if nearest else "無效票 · 未碰線"
             self.status.config(text=f"系統　{label}　　　人工　{ballot.review}")
             self.result.config(text="顯示原圖" if ballot.marked else "顯示結果圖")
         self.draw()
@@ -218,10 +217,9 @@ class BallotApp:
         c.delete("all")
         x, y = w // 2, h // 2
         if not self.ballots:
-            c.create_rectangle(x-48, y-76, x+48, y-12, outline="#bdc4ce", width=2)
-            for offset in (-16, 16):
-                c.create_line(x+offset, y-76, x+offset, y-12, fill="#bdc4ce", width=2)
-            c.create_line(x-48, y-34, x+48, y-34, fill="#bdc4ce", width=2)
+            for offset in (-36, 0, 36):
+                c.create_rectangle(x+offset-13, y-76, x+offset+13, y-12, outline="#bdc4ce", width=2)
+                c.create_line(x+offset-13, y-34, x+offset+13, y-34, fill="#bdc4ce", width=2)
             c.create_oval(x-10, y-65, x+10, y-45, outline=RED, width=2)
             c.create_line(x, y-65, x, y-45, fill=RED, width=2)
             c.create_line(x, y-55, x+7, y-62, fill=RED, width=2)

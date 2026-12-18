@@ -1,15 +1,9 @@
 import cv2
 import numpy as np
 
-# 1. 設定橫式標準選票尺寸 (寬 600, 高 400) 與三位候選人的裁切範圍 (x1, y1, x2, y2)
-STANDARD_WIDTH = 600
-STANDARD_HEIGHT = 400
+from ballot_config import COLUMNS, HEIGHT as STANDARD_HEIGHT, WIDTH as STANDARD_WIDTH
 
-CANDIDATE_BOXES = {
-    "1號候選人": (50, 100, 190, 300),
-    "2號候選人": (230, 100, 370, 300),
-    "3號候選人": (410, 100, 550, 300)
-}
+CANDIDATE_BOXES = {f"{n}號候選人": tuple(box) for n, box in COLUMNS.items()}
 
 def sort_four_corners(pts):
     #將四個頂點依照 [左上, 右上, 右下, 左下] 排好
@@ -48,9 +42,9 @@ def align_ballot(img):
             src_corners = sort_four_corners(corners.reshape(4, 2))
             dst_corners = np.array([
                 [0, 0],
-                [STANDARD_WIDTH, 0],
-                [STANDARD_WIDTH, STANDARD_HEIGHT],
-                [0, STANDARD_HEIGHT]
+                [STANDARD_WIDTH - 1, 0],
+                [STANDARD_WIDTH - 1, STANDARD_HEIGHT - 1],
+                [0, STANDARD_HEIGHT - 1]
             ], dtype="float32")
 
             matrix = cv2.getPerspectiveTransform(src_corners, dst_corners)
@@ -63,7 +57,7 @@ def crop_candidates(aligned_img):
     """步驟二：把橫排的三位候選人格子分別裁切出來"""
     crops = {}
     for name, (x1, y1, x2, y2) in CANDIDATE_BOXES.items():
-        crops[name] = aligned_img[y1:y2, x1:x2]
+        crops[name] = aligned_img[y1:y2+1, x1:x2+1]
     return crops
 
 # --- 獨立測試區 ---
