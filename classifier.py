@@ -24,6 +24,7 @@ RED_LOWER_2 = np.array([170, 80, 60])
 RED_UPPER_2 = np.array([180, 255, 255])
 
 
+
 def draw_stamp(img, center, radius=30, color=(35, 28, 215), thickness=4):
     # 繪製正式選票印章（圓圈 + 垂直線切一半 + 圓心開 45 度拉到邊緣）
     cx = center[0]
@@ -37,6 +38,7 @@ def draw_stamp(img, center, radius=30, color=(35, 28, 215), thickness=4):
     dy = int(radius * np.sin(angle))
     cv2.line(img, (cx, cy), (cx + dx, cy + dy), color, thickness, cv2.LINE_AA)
     return img
+
 
 
 def find_all_stamps(img):
@@ -125,6 +127,8 @@ def classify_ballot(img):
     }
 
 
+'''
+# === 以下 生成 10 張 600x400 模擬選票 與 上一頁／下一頁 之跳轉功能 都為測試 ===
 def make_random_ballots(count=10):
     # 一次生成 10 張選票
     ballots = []
@@ -232,3 +236,4 @@ if __name__ == "__main__":
         cv2.waitKey(50)
 
     cv2.destroyAllWindows()
+'''

@@ -3,21 +3,23 @@ import os
 import tkinter as tk
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from unittest.mock import patch
 
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "20000000")
+os.environ.setdefault("MPLBACKEND", "Agg")
 os.chdir(Path(__file__).resolve().parent)  # classifier 從專案目錄讀取 config.json
 import cv2
 import numpy as np
+from alignment import align_ballot
 from classifier import classify_ballot
-
-generate_ballots = None
-if Path("generator.py").is_file():
-    from generator import generate_ballots
 
 BG, INK, GRAY, RED = "#f4f5f7", "#202328", "#616875", "#b83530"
 PENDING = "尚未複檢"
+MAX_BYTES = 256 * 1024**2
+REPORT_DIR = Path("output")
 
 
 @dataclass
@@ -27,6 +29,30 @@ class Ballot:
     result: dict | None = None
     marked: bool = False
     review: str = PENDING
+    expected: str | None = None
+    correct: bool = False
+
+    def classify(self, correct=None):
+        if correct is None:
+            correct = self.correct
+        if self.result is None or correct != self.correct:
+            self.result = classify_ballot(align_ballot(self.image) if correct else self.image)
+            self.correct = correct
+
+
+def make_samples(start):
+    # create.py 匯入時會開啟獨立視窗，只在匯入期間略過這兩個元件。
+    with patch.object(tk, "Tk"), patch.object(tk, "Button"):
+        from create import make_ballot
+    batch = []
+    for i in range(10):
+        image, label, _ = make_ballot()
+        bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        if (bgr.shape != (400, 600, 3) or bgr.dtype != np.uint8
+                or label not in ("1", "2", "3", "invalid", "uncertain")):
+            raise ValueError("請確認產票模組的圖片尺寸與答案格式。")
+        batch.append(Ballot(f"模擬票 {start+i+1}", bgr, expected=label))
+    return batch
 
 
 class BallotApp:
@@ -36,7 +62,7 @@ class BallotApp:
         self.index = 0
         root.title("選票辨識")
         root.geometry("860x660+%d+%d" % (max(0, (root.winfo_screenwidth()-860)//2), max(40, (root.winfo_screenheight()-660)//2)))
-        root.minsize(690, 490)
+        root.minsize(740, 490)
         bg, fg = BG, INK
         style = ttk.Style(root)
         if style.theme_use() == "aqua":
@@ -53,8 +79,8 @@ class BallotApp:
         self.upload.pack(side="left")
         self.generate = ttk.Button(top, text="一鍵生成模擬票", command=self.generate_batch)
         self.generate.pack(side="left", padx=8)
-        if generate_ballots is None:
-            self.generate.state(["disabled"])
+        self.stats = ttk.Button(top, text="統計全部", command=self.statistics)
+        self.stats.pack(side="left")
         self.next = ttk.Button(top, text="Next >", command=lambda: self.show(1))
         self.next.pack(side="right")
         self.count = tk.Label(top, bg=bg, fg=fg, width=9)
@@ -68,7 +94,6 @@ class BallotApp:
         bottom = tk.Frame(root, bg=bg)
         bottom.pack(fill="x", padx=20, pady=16)
         self.status = tk.Label(bottom, bg=bg, fg=fg, anchor="w", justify="left")
-        self.status.pack(side="left")
         self.review = ttk.Menubutton(bottom, text="人工複檢")
         self.review.pack(side="right")
         self.menu = tk.Menu(self.review, tearoff=False)
@@ -82,6 +107,10 @@ class BallotApp:
         self.menu.add_command(label="清除複檢紀錄", command=lambda: self.save_review(PENDING))
         self.result = ttk.Button(bottom, text="顯示結果圖", command=self.toggle_result)
         self.result.pack(side="right", padx=8)
+        self.correction = tk.BooleanVar()
+        self.correct = ttk.Checkbutton(bottom, text="校正照片", variable=self.correction, command=self.toggle_result)
+        self.correct.pack(side="right", padx=6)
+        self.status.pack(side="left")
         root.bind("<Left>", lambda event: self.show(-1))
         root.bind("<Right>", lambda event: self.show(1))
         self.show()
@@ -89,7 +118,7 @@ class BallotApp:
     def upload_files(self):
         paths = filedialog.askopenfilenames(title="選取選票", filetypes=[("圖片", "*.png *.jpg *.jpeg *.webp")])
         batch = []
-        available = 256 * 1024**2 - sum(b.image.nbytes for b in self.ballots)
+        available = MAX_BYTES - sum(b.image.nbytes for b in self.ballots)
         for path in map(Path, paths):
             try:
                 if path.stat().st_size > 10 * 1024 * 1024:
@@ -106,7 +135,8 @@ class BallotApp:
                     alpha = image[:, :, 3:].astype(np.uint16)
                     image = 255 - ((255 - image[:, :, :3]) * alpha // 255).astype(np.uint8)
                 available -= image.nbytes
-                batch.append(Ballot(path.name, image))
+                h, w = image.shape[:2]
+                batch.append(Ballot(path.name, image, correct=(2*w != 3*h)))
             except (OSError, cv2.error):
                 continue
         self.add(batch)
@@ -114,16 +144,12 @@ class BallotApp:
             messagebox.showwarning("未載入部分圖片", f"已略過 {len(paths)-len(batch)} 張。請確認格式及大小，或分批開啟。")
 
     def generate_batch(self):
-        if generate_ballots is None:
-            return
         try:
-            images = generate_ballots(10)
-            if len(images) != 10 or any(img.shape != (400, 600, 3) or img.dtype != np.uint8 for img in images):
-                raise ValueError("請回傳 10 張 600 × 400 的 BGR 圖片。")
+            if sum(b.image.nbytes for b in self.ballots) + 10*600*400*3 > MAX_BYTES:
+                raise ValueError("圖片已達容量上限，請分批處理。")
+            self.add(make_samples(sum(b.expected is not None for b in self.ballots)))
         except Exception as error:
             messagebox.showerror("無法生成模擬票", str(error))
-            return
-        self.add([Ballot(f"模擬票 {i}", image) for i, image in enumerate(images, 1)])
 
     def add(self, batch):
         if batch:
@@ -133,18 +159,32 @@ class BallotApp:
 
     def toggle_result(self):
         ballot = self.ballots[self.index]
-        if ballot.result is None:
-            try:
-                ballot.result = classify_ballot(ballot.image)
-            except Exception as error:
-                messagebox.showerror("無法辨識", str(error))
-                return
-        ballot.marked = not ballot.marked
+        try:
+            correct = self.correction.get()
+            changed = ballot.correct != correct
+            ballot.classify(correct)
+            ballot.marked = changed or not ballot.marked
+        except Exception as error:
+            messagebox.showerror("無法辨識", str(error))
         self.show()
 
     def save_review(self, value=None):
         self.ballots[self.index].review = value or self.choice.get()
         self.show()
+
+    def statistics(self):
+        self.root.config(cursor="watch")
+        self.root.update_idletasks()
+        try:
+            from report_view import show_report
+            for b in self.ballots:
+                b.classify()
+            show_report(self.root, self.ballots, REPORT_DIR / datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+        except Exception as error:
+            messagebox.showerror("無法產生統計圖", str(error))
+        finally:
+            self.root.config(cursor="")
+            self.show()
 
     def show(self, step=0):
         total = len(self.ballots)
@@ -152,10 +192,14 @@ class BallotApp:
         self.count.config(text=f"{self.index + 1 if total else 0} / {total}")
         self.prev.config(state="normal" if self.index else "disabled")
         self.next.config(state="normal" if self.index + 1 < total else "disabled")
-        for button in (self.result, self.review):
+        for button in (self.result, self.review, self.stats):
             button.config(state="normal" if total else "disabled")
+        self.correct.state(["disabled"])
         if total:
             ballot = self.ballots[self.index]
+            self.correction.set(ballot.correct)
+            if ballot.expected is None:
+                self.correct.state(["!disabled"])
             self.root.title(f"{ballot.name} — 選票辨識")
             self.choice.set(ballot.review)
             label = "尚未辨識"
@@ -182,7 +226,7 @@ class BallotApp:
             c.create_line(x, y-65, x, y-45, fill=RED, width=2)
             c.create_line(x, y-55, x+7, y-62, fill=RED, width=2)
             c.create_text(x, y+24, text="尚未載入選票", fill=INK, font=("TkDefaultFont", 18, "bold"))
-            c.create_text(x, y+57, text="可一次選取多張 PNG、JPG 或 WebP 圖片", fill=GRAY)
+            c.create_text(x, y+57, text="選取 PNG、JPG 或 WebP 圖片，或一次生成 10 張模擬票", fill=GRAY)
             return
         ballot = self.ballots[self.index]
         image = ballot.result["marked_image"] if ballot.marked else ballot.image
