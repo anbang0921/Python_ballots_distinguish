@@ -1,11 +1,11 @@
-import os, cv2, json, random, numpy as np, tkinter as tk
+import os, cv2, csv, json, random, numpy as np, tkinter as tk
 from PIL import Image, ImageDraw, ImageFont
 
 DEFAULT_CFG = {
     "width": 600,
     "height": 400,
     "rows": {"top": 20, "mid": 200, "bottom": 380},
-    "cols": [[30, 210], [210, 390], [390, 570]],
+    "cols": [[30, 210], [210, 390], [390, 570]], 
     "stamp_radius": 20
 }
 
@@ -38,6 +38,7 @@ def make_ballot(cfg):
         d.text(((x0+x1)//2, (mid+bot)//2), str(i+1), fill="black", font=font, anchor="mm")
 
     cv_img = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+
     ticket_type = random.choices(
         ["1", "2", "3", "blank", "invalid_multi"],
         weights=[25, 25, 25, 10, 15], k=1
@@ -55,13 +56,23 @@ def make_ballot(cfg):
         for idx in random.sample([0, 1, 2], 2):
             stamp_in_col(idx)
 
-    return Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
+
+    return Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)), ticket_type
 
 def generate():
     os.makedirs("ballots", exist_ok=True)
     cfg = load_config()
-    for i in range(1, 11):
-        make_ballot(cfg).save(f"ballots/ballot_{i}.png")
+    csv_path = "ballots/labels.csv"
+
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["filename", "expected_label"])
+        for i in range(1, 11):
+            img, label = make_ballot(cfg)
+            fname = f"ballot_{i}.png"
+            img.save(f"ballots/{fname}")
+            writer.writerow([fname, label])
+
     os.startfile("ballots")
 
 root = tk.Tk()
