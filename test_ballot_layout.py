@@ -74,6 +74,7 @@ class TestBallotLayout(unittest.TestCase):
     def test_multiple_marks(self):
         self.check_vote("valid", "2", (300, 150), (300, 300))
         self.check_vote("invalid", None, (150, 150), (246, 150))
+        self.check_vote("invalid", None, (302, 150), (402, 179))  # 2 號欄內一章，欄外一章
 
 
 if __name__ == "__main__":

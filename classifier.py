@@ -96,11 +96,11 @@ def classify_ballot(img):
             touched_set.update(nearest)
 
     winner = None
-    if len(touched_set) >= 2:
+    if len(touched_set) >= 2 or (has_outside and touched_set):
         status = "invalid"
         box_color = (0, 0, 220)
         tag_text = "INVALID (MULTI)"
-    elif has_cross_border or (has_outside and touched_set):
+    elif has_cross_border:
         status = "uncertain"
         box_color = (0, 165, 255)
         tag_text = "UNCERTAIN"
