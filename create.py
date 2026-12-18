@@ -1,5 +1,19 @@
-import os, cv2, random, numpy as np, tkinter as tk
+import os, cv2, json, random, numpy as np, tkinter as tk
 from PIL import Image, ImageDraw, ImageFont
+
+DEFAULT_CFG = {
+    "width": 600,
+    "height": 400,
+    "rows": {"top": 20, "mid": 200, "bottom": 380},
+    "cols": [[30, 210], [210, 390], [390, 570]],
+    "stamp_radius": 20
+}
+
+def load_config(path="config.json"):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return DEFAULT_CFG
 
 def draw_stamp(img, center, radius=20, color=(35,28,215), thickness=4):
     cx, cy = center
@@ -9,23 +23,46 @@ def draw_stamp(img, center, radius=20, color=(35,28,215), thickness=4):
     cv2.line(img, (cx,cy), (cx+dx,cy+dy), color, thickness, cv2.LINE_AA)
     return img
 
-def make_ballot(w=600, h=400, p=20, gap=50, r=20):
-    cw, ch = (w-p*2-gap*2)//3, (h-p*2)//2
+def make_ballot(cfg):
+    w, h = cfg["width"], cfg["height"]
+    top, mid, bot = cfg["rows"]["top"], cfg["rows"]["mid"], cfg["rows"]["bottom"]
+    cols = cfg["cols"]
+    r = cfg.get("stamp_radius", 20)
+
     img = Image.new("RGB", (w,h), "white")
     d, font = ImageDraw.Draw(img), ImageFont.load_default(70)
-    for i in range(3):
-        x0 = p+i*(cw+gap)
-        d.rectangle([x0,p,x0+cw,p+ch], outline="black", width=3)
-        d.rectangle([x0,p+ch,x0+cw,p+ch*2], outline="black", width=3)
-        d.text((x0+cw//2,p+ch+ch//2), str(i+1), fill="black", font=font, anchor="mm")
+
+    for i, (x0, x1) in enumerate(cols):
+        d.rectangle([x0, top, x1, mid], outline="black", width=3)
+        d.rectangle([x0, mid, x1, bot], outline="black", width=3)
+        d.text(((x0+x1)//2, (mid+bot)//2), str(i+1), fill="black", font=font, anchor="mm")
+
     cv_img = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
-    draw_stamp(cv_img, (random.randint(r,w-r),random.randint(r,h-r)), r)
+    ticket_type = random.choices(
+        ["1", "2", "3", "blank", "invalid_multi"],
+        weights=[25, 25, 25, 10, 15], k=1
+    )[0]
+
+    def stamp_in_col(col_idx):
+        x0, x1 = cols[col_idx]
+        cx = random.randint(x0 + r + 5, x1 - r - 5)
+        cy = random.randint(top + r + 5, mid - r - 5)
+        draw_stamp(cv_img, (cx, cy), r)
+
+    if ticket_type in ["1", "2", "3"]:
+        stamp_in_col(int(ticket_type) - 1)
+    elif ticket_type == "invalid_multi":
+        for idx in random.sample([0, 1, 2], 2):
+            stamp_in_col(idx)
+
     return Image.fromarray(cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB))
 
 def generate():
     os.makedirs("ballots", exist_ok=True)
+    cfg = load_config()
     for i in range(1, 11):
-        make_ballot().save(f"ballots/ballot_{i}.png")
+        make_ballot(cfg).save(f"ballots/ballot_{i}.png")
+    os.startfile("ballots")
 
 root = tk.Tk()
 root.title("選票生成器")
