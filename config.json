@@ -1,5 +1,21 @@
 {
   "candidates": ["1號 候選人A", "2號 候選人B", "3號 候選人C"],
   "sample_dir": "data/ballots_testpic",
-  "output_dir": "output"
+  "output_dir": "output",
+  "ballot": {
+    "width": 600,
+    "height": 400,
+    "top_y": 80,
+    "mid_y": 230,
+    "bottom_y": 370,
+    "stamp_radius": 20,
+    "candidate_columns": {
+      "1": [30, 80, 162, 370],
+      "2": [234, 80, 366, 370],
+      "3": [438, 80, 570, 370]
+    }
+  },
+  "classifier": {
+    "min_contour_area": 80
+  }
 }
